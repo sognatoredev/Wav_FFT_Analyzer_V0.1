@@ -207,15 +207,15 @@ void analyzeWav(const char *path) {
     Serial.printf("\n[WAV Analyzer] %s\n", path);
 
     File f = SD_MMC.open(path, FILE_READ);
-    if (!f) { Serial.println("ERROR: 파일 열기 실패"); return; }
+    if (!f) { Serial.println("ERROR: Failed to open file"); return; }
 
     WavMeta meta;
     if (!parseWavHeader(f, meta)) {
-        Serial.println("ERROR: WAV 헤더 파싱 실패");
+        Serial.println("ERROR: Failed to parse WAV header");
         f.close(); return;
     }
     if (meta.audioFormat != 1 || meta.bitsPerSample != 16) {
-        Serial.printf("ERROR: 16-bit PCM만 지원 (format=%u, bits=%u)\n",
+        Serial.printf("ERROR: Only 16-bit PCM supported (format=%u, bits=%u)\n",
                       meta.audioFormat, meta.bitsPerSample);
         f.close(); return;
     }
@@ -235,15 +235,15 @@ void analyzeWav(const char *path) {
     const int skipBins = SKIP_LOW_FREQ_HZ;          // Python: tfa_data[:50]=0
     const int numBins  = min(MAX_ANALYSIS_FREQ_HZ, fftSize / 2);  // Python: [0:3000]
 
-    Serial.printf("  SR=%u Hz  채널=%u  비트=%u\n",
+    Serial.printf("  SR=%u Hz  Channels=%u  Bits=%u\n",
                   meta.sampleRate, meta.numChannels, meta.bitsPerSample);
-    Serial.printf("  총 프레임=%d (%.2f초)  검사 윈도우=%d\n",
+    Serial.printf("  Total Frames=%d (%.2fs)  Scan Windows=%d\n",
                   totalFrames, (float)totalFrames / sr, i_time);
-    Serial.printf("  FFT 크기=%d  분해능=1.000 Hz/bin (Python 동일)\n", fftSize);
-    Serial.printf("  분석 범위=%d~%d Hz\n", skipBins, numBins - 1);
+    Serial.printf("  FFT Size=%d  Resolution=1.000 Hz/bin (same as Python)\n", fftSize);
+    Serial.printf("  Analysis Range=%d~%d Hz\n", skipBins, numBins - 1);
 
     if (i_time <= 0) {
-        Serial.println("ERROR: 오디오 너무 짧음 (최소 2초 이상 필요)");
+        Serial.println("ERROR: Audio too short (min 2 seconds required)");
         f.close(); return;
     }
 
@@ -252,16 +252,16 @@ void analyzeWav(const char *path) {
     // ================================================================
     float *tmpBuf = (float *)ps_malloc((size_t)sec_1 * sizeof(float));
     if (!tmpBuf) tmpBuf = (float *)malloc((size_t)sec_1 * sizeof(float));
-    if (!tmpBuf) { Serial.println("ERROR: tmpBuf 메모리 부족"); f.close(); return; }
+    if (!tmpBuf) { Serial.println("ERROR: tmpBuf out of memory"); f.close(); return; }
 
-    Serial.print("  윈도우 스캔 중");
+    Serial.print("  Scanning windows");
     float minStd  = 1e30f;
     int   bestIdx = 0;
 
     for (int i = 0; i < i_time; i++) {
         uint32_t startFrame = (uint32_t)(i + 1) * sec_0_1;
         if (!readPCM16(f, meta, startFrame, (uint32_t)sec_1, tmpBuf)) {
-            Serial.printf("\n  읽기 오류 (i=%d)\n", i);
+            Serial.printf("\n  Read error (i=%d)\n", i);
             free(tmpBuf); f.close(); return;
         }
         float s = stdAbsFloat(tmpBuf, sec_1);
@@ -272,7 +272,7 @@ void analyzeWav(const char *path) {
     Serial.println();
 
     const int a = bestIdx + 1;
-    Serial.printf("  최적 윈도우: a=%d  std=%.6f  시작=%.3f초\n",
+    Serial.printf("  Best window: a=%d  std=%.6f  start=%.3fs\n",
                   a, minStd, (float)(a * sec_0_1) / sr);
 
     // ================================================================
@@ -298,7 +298,7 @@ void analyzeWav(const char *path) {
     if (!mag)      mag      = (float *)malloc((size_t)fftSize * sizeof(float));
 
     if (!audioBuf || !fftIn || !fftOut || !mag) {
-        Serial.println("ERROR: FFT 버퍼 메모리 부족");
+        Serial.println("ERROR: FFT buffer out of memory");
         free(audioBuf); free(fftIn); free(fftOut); free(mag);
         f.close(); return;
     }
@@ -306,7 +306,7 @@ void analyzeWav(const char *path) {
     // 오디오 읽기
     const uint32_t fftStart = (uint32_t)a * sec_0_1;
     if (!readPCM16(f, meta, fftStart, (uint32_t)fftSize, audioBuf)) {
-        Serial.println("ERROR: FFT 윈도우 읽기 실패");
+        Serial.println("ERROR: Failed to read FFT window");
         free(audioBuf); free(fftIn); free(fftOut); free(mag);
         f.close(); return;
     }
@@ -322,7 +322,7 @@ void analyzeWav(const char *path) {
     // KissFFT 실행 (윈도우 함수 없음 = Python scipy.fftpack.fft 와 동일)
     kiss_fft_cfg cfg = kiss_fft_alloc(fftSize, 0, NULL, NULL);
     if (!cfg) {
-        Serial.println("ERROR: KissFFT cfg 할당 실패");
+        Serial.println("ERROR: Failed to allocate KissFFT cfg");
         free(fftIn); free(fftOut); free(mag); return;
     }
     kiss_fft(cfg, fftIn, fftOut);
@@ -380,18 +380,18 @@ void analyzeWav(const char *path) {
     // ================================================================
     Serial.println();
     Serial.println("========================================");
-    Serial.println("          분석 결과 (Analysis Result)  ");
+    Serial.println("            Analysis Result            ");
     Serial.println("========================================");
-    Serial.printf(" 최대 주파수  (wave_max_frequency) : %.0f Hz\n",  peakFreqHz);
-    Serial.printf(" 20개 평균 강도 (wave_energy)      : %.6f\n",     waveEnergy);
+    Serial.printf(" Peak Frequency   (wave_max_frequency) : %.0f Hz\n",  peakFreqHz);
+    Serial.printf(" Avg Energy x20   (wave_energy)        : %.6f\n",     waveEnergy);
     Serial.println("----------------------------------------");
-    Serial.printf(" 표준편차    (std_deviation)       : %.6f\n",     stdDev);
-    Serial.printf(" 피크 빈 인덱스                    : %d\n",       peakBin);
-    Serial.printf(" 피크 주변 구간 (±10 bin)          : %d ~ %d Hz\n",
+    Serial.printf(" Std Deviation    (std_deviation)      : %.6f\n",     stdDev);
+    Serial.printf(" Peak Bin Index                        : %d\n",       peakBin);
+    Serial.printf(" Peak Range (±10 bin)                  : %d ~ %d Hz\n",
                   eStart, eStop - 1);
     Serial.println("========================================");
 
-    Serial.printf("\n[메모리] 힙 잔여=%.1fKB  PSRAM 잔여=%.1fKB\n",
+    Serial.printf("\n[Memory] Free Heap=%.1fKB  Free PSRAM=%.1fKB\n",
                   ESP.getFreeHeap() / 1024.0f,
                   ESP.getFreePsram() / 1024.0f);
 }
@@ -405,27 +405,27 @@ void setup() {
 
     Serial.println("=== ESP32-S3 WAV FFT Analyzer (KissFFT) ===");
     Serial.printf("PSRAM  : %s  (%.1f MB)\n",
-                  psramFound() ? "있음" : "없음",
+                  psramFound() ? "Found" : "Not found",
                   ESP.getFreePsram() / 1048576.0f);
-    Serial.printf("힙     : %.1f KB\n", ESP.getFreeHeap() / 1024.0f);
+    Serial.printf("Heap   : %.1f KB\n", ESP.getFreeHeap() / 1024.0f);
 
     SD_MMC.setPins(PIN_SD_CLK, PIN_SD_CMD, PIN_SD_DATA0);
     if (!SD_MMC.begin("/sdcard", true)) {
-        Serial.println("ERROR: SD 카드 초기화 실패 (CLK=39, CMD=38, DATA0=40)");
+        Serial.println("ERROR: SD card init failed (CLK=39, CMD=38, DATA0=40)");
         return;
     }
-    Serial.println("SD 카드: 정상\n");
+    Serial.println("SD Card: OK\n");
 
     char wavPath[64] = "";
 #ifdef WAV_FILE_PATH
     strncpy(wavPath, WAV_FILE_PATH, sizeof(wavPath) - 1);
-    Serial.printf("지정 파일: %s\n", wavPath);
+    Serial.printf("Specified file: %s\n", wavPath);
 #else
     if (!findFirstWav(wavPath, sizeof(wavPath))) {
-        Serial.println("ERROR: SD 카드 루트에 .wav 파일이 없습니다.");
+        Serial.println("ERROR: No .wav file found in SD card root.");
         return;
     }
-    Serial.printf("발견된 파일: %s\n", wavPath);
+    Serial.printf("Found file: %s\n", wavPath);
 #endif
 
     analyzeWav(wavPath);
